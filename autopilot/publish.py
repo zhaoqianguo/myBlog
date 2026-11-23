@@ -216,6 +216,15 @@ def publish(d: Date, cfg: dict, dry_run: bool, force: bool = False, direct: bool
     if hold_file().exists() and not dry_run:
         raise SystemExit(f"{hold_file()} 还在，停发。删掉它再跑。")
 
+    # 文章日期取计划日期，所以推未来那天的稿子会写出一个未来的 pubDatetime。
+    # astro 的 scheduledPostMargin（15 分钟）会把它当定时稿藏起来，而站点只在推送时构建一次，
+    # 藏起来就是永久隐藏。与其悄悄发出去一个看不见的页面，不如当场拦下。
+    if d > today(cfg) and not dry_run:
+        raise SystemExit(
+            f"{d} 还没到，发不了：pubDatetime 会落在未来，astro 会把它当定时稿永久隐藏。"
+            "到那天再推。"
+        )
+
     src = find_draft(d)
     if not src:
         raise SystemExit(f"{d} 没有草稿：{draft_path(d)} 不存在")
@@ -255,13 +264,19 @@ def publish(d: Date, cfg: dict, dry_run: bool, force: bool = False, direct: bool
 
     if dry_run:
         log(f"dry-run：渲染了 {hexo_rel} 与 {astro_rel}，本地构建 OK（{len(expected)} 个页面）")
-        # dry-run 只做自检，不许在仓库里留改动：把刚写进去的两份文件还原
+        # dry-run 只做自检，不许在仓库里留改动：把刚写进去的两份文件还原。
+        # 新文件是 untracked，git checkout 对它无效，得直接删掉。
         for root, rel in (
             (Path(cfg["paths"]["myBlog"]), hexo_rel),
             (Path(cfg["paths"]["astro"]), astro_rel),
         ):
-            if (root / ".git").exists():
+            if not (root / ".git").exists():
+                continue
+            tracked = _git(root, "ls-files", "--error-unmatch", rel, timeout=60)
+            if tracked.returncode == 0:
                 _git(root, "checkout", "--", rel, timeout=60)
+            else:
+                (root / rel).unlink(missing_ok=True)
         return {"dry_run": True, "would_push": [hexo_rel, astro_rel], **info}
 
     msg = cfg["publish"]["commit_message"].format(title=info["title"], date=d.isoformat())

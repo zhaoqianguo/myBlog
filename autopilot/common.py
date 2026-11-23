@@ -78,13 +78,17 @@ def jitter_minutes(d: date, slug: str, cfg: dict) -> int:
 
 
 def pub_datetime(d: date, slug: str, cfg: dict) -> datetime:
-    """文章上显示的发布时间 = 真正推送的那一刻。
+    """文章上显示的日期 = 计划表上的那一天，跟真正推送是哪天无关。
 
-    不套「窗口时刻 + 随机偏移」那套。定时任务每晚同一时刻启动，但每篇写多久不一样，
-    推送时刻天然就散在窗口里，用它当显示时间反而真实 —— 每篇都是 20:1x 二十几分
-    那种整整齐齐的分钟数，才像机器干的。
+    补发、拖延、跨零点都不改这个日期：11-18 的稿子 11-19 上午才推，文章里仍然写 11-18，
+    归档、URL、上一页下一页的顺序都跟着计划表走。
+
+    时刻取「此刻的几分」而不是固定值，是为了避开 Astro 的 scheduledPostMargin（15 分钟）：
+    pubDatetime 落在未来会被当成定时稿藏起来，而站点只在推送时构建一次，藏起来就是永久隐藏。
+    当天推的时候这个时刻正好是现在，补发时最多是把日期往前挪，时刻仍然在过去。
     """
-    return now(cfg).replace(second=0, microsecond=0)
+    current = now(cfg).replace(second=0, microsecond=0)
+    return datetime.combine(d, current.timetz())
 
 
 def clean_slug(title: str) -> str:
