@@ -175,41 +175,58 @@ def push_site_direct(cfg: dict, public: Path, message: str) -> dict:
     """把本地 public/ 直接推成 gh-pages。不等 Actions，自己就是那条通道。
 
     只推 blob sha 变了的文件，避免每次几十个 HTML 全量重写。
+
+    这里要重试：同一个 commit 之后 Actions 也在构建并推 gh-pages，两边各自以自己读到的
+    head 为父提交，谁后到谁就撞上 `422 Update is not a fast forward`。撞了就重新读 head、
+    重算差异再来一次 —— 内容本来就是同一份，只是谁先落地的顺序不同。
     """
     repo = cfg["repos"]["gh_pages"]
     owner, name, branch = repo["owner"], repo["name"], repo["branch"]
     root = Path(cfg["paths"]["myBlog"])
 
-    head = gh.head_commit(owner, name, branch)
-    tree = gh.api("GET", f"{gh.repo_path(owner, name)}/git/trees/{head['tree']['sha']}?recursive=1")
-    remote = {e["path"]: e["sha"] for e in tree.get("tree", []) if e["type"] == "blob"}
+    last = ""
+    for attempt in range(1, 4):
+        head = gh.head_commit(owner, name, branch)
+        tree = gh.api("GET", f"{gh.repo_path(owner, name)}/git/trees/{head['tree']['sha']}?recursive=1")
+        remote = {e["path"]: e["sha"] for e in tree.get("tree", []) if e["type"] == "blob"}
 
-    local: dict[str, bytes] = {}
-    changed: dict[str, bytes] = {}
-    for p in sorted(public.rglob("*")):
-        if not p.is_file():
+        local: dict[str, bytes] = {}
+        changed: dict[str, bytes] = {}
+        for p in sorted(public.rglob("*")):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(public).as_posix()
+            data = p.read_bytes()
+            local[rel] = data
+            if remote.get(rel) != _local_blob_sha(root, p.relative_to(root).as_posix()):
+                changed[rel] = data
+
+        deletions: list[str] = []
+        if not cfg["publish"].get("skip_deletions", True):
+            # .nojekyll 是 Actions 加上去的，本地构建不产出，别顺手删了
+            deletions = [p for p in remote if p not in local and p != ".nojekyll"]
+
+        if not changed and not deletions:
+            log("gh-pages 远端已经是这一份，不用推")
+            return {"sha": head["sha"], "files": 0, "channel": "already"}
+
+        try:
+            res = gh.commit_files(owner, name, branch, changed, message, deletions=deletions)
+        except SystemExit as exc:
+            # gh.api 遇到 4xx 直接 SystemExit，这里接住才有机会重试；
+            # 不是 fast-forward 冲突的话没必要再来一遍
+            if "not a fast forward" not in str(exc) or attempt == 3:
+                raise
+            last = str(exc)
+            log(f"gh-pages head 被 Actions 抢先推了（第 {attempt} 次），重读 head 再来", "WARN")
             continue
-        rel = p.relative_to(public).as_posix()
-        data = p.read_bytes()
-        local[rel] = data
-        if remote.get(rel) != _local_blob_sha(root, p.relative_to(root).as_posix()):
-            changed[rel] = data
+        log(
+            f"直接推 gh-pages -> {res['commit'][:8]}"
+            f"（{len(res.get('changed', []))} 个文件，删 {len(deletions)} 个）"
+        )
+        return {"sha": res["commit"], "files": len(res.get("changed", [])), "channel": "api"}
 
-    deletions: list[str] = []
-    if not cfg["publish"].get("skip_deletions", True):
-        # .nojekyll 是 Actions 加上去的，本地构建不产出，别顺手删了
-        deletions = [p for p in remote if p not in local and p != ".nojekyll"]
-
-    if not changed and not deletions:
-        log("gh-pages 远端已经是这一份，不用推")
-        return {"sha": head["sha"], "files": 0, "channel": "already"}
-
-    res = gh.commit_files(owner, name, branch, changed, message, deletions=deletions)
-    log(
-        f"直接推 gh-pages -> {res['commit'][:8]}"
-        f"（{len(res.get('changed', []))} 个文件，删 {len(deletions)} 个）"
-    )
-    return {"sha": res["commit"], "files": len(res.get("changed", [])), "channel": "api"}
+    raise SystemExit(last or "gh-pages 直推失败")
 
 
 def publish(d: Date, cfg: dict, dry_run: bool, force: bool = False, direct: bool = False) -> dict:
@@ -331,7 +348,9 @@ def publish(d: Date, cfg: dict, dry_run: bool, force: bool = False, direct: bool
     if direct:
         try:
             site = push_site_direct(cfg, public, msg)
-        except Exception as exc:  # noqa: BLE001
+        except (Exception, SystemExit) as exc:  # SystemExit 也是 gh.api 的报错形式
+            # 这里必须接住 SystemExit：源码已经推上去了，让它逃出去会跳过记账与回写计划，
+            # ledger 停在上一次的状态，第二天 --check 会以为这天没发。
             log(f"直接推 gh-pages 失败（Actions 那条路还在，等它跑完也行）：{exc}", "ERROR")
 
     ledger = load_ledger()
@@ -377,6 +396,33 @@ def check(cfg: dict) -> dict:
     }
 
 
+def verify_page(cfg: dict, d: Date, slug: str) -> dict:
+    """这一天文章的页面还在不在当前 gh-pages 产物里。
+
+    比 head sha 可靠：head 会因为任何一次无关提交重建而变化，但页面的路径不会。
+    hexo 的 permalink 是 :year/:month/:day/:title/，:title 就是文件名去掉 .md。
+    """
+    repo = cfg["repos"]["gh_pages"]
+    owner, name, branch = repo["owner"], repo["name"], repo["branch"]
+    stem = f"{d.isoformat()}-{slug}"
+    want_path = f"{d.year}/{d.month:02d}/{d.day:02d}/{stem}/index.html"
+    try:
+        ref = gh.api("GET", f"{gh.repo_path(owner, name)}/git/ref/heads/{branch}")
+        head = gh.api("GET", f"{gh.repo_path(owner, name)}/git/commits/{ref['object']['sha']}")
+        tree = gh.api(
+            "GET",
+            f"{gh.repo_path(owner, name)}/git/trees/{head['tree']['sha']}?recursive=1",
+        )
+        paths = [t["path"] for t in tree.get("tree", [])]
+        hit = next((p for p in paths if p == want_path), None) or next(
+            (p for p in paths if p.endswith("/index.html") and stem in p), None
+        )
+        return {"found": bool(hit), "path": hit or want_path, "files": len(paths),
+                "truncated": tree.get("truncated", False)}
+    except Exception as exc:  # noqa: BLE001
+        return {"found": None, "path": want_path, "error": str(exc)}
+
+
 def verify(cfg: dict, d: Date) -> dict:
     """查这一天推上去之后，线上到底构建成没成。只读，不改任何东西。"""
     entry = next((e for e in load_ledger().get("entries", []) if e.get("date") == d.isoformat()), None)
@@ -415,15 +461,25 @@ def verify(cfg: dict, d: Date) -> dict:
     direct = (entry or {}).get("deploy", {}).get("myBlog") == "direct"
     want = (entry or {}).get("gh_pages_sha") or ""
     title = (entry or {}).get("title") or ""
+    slug = (entry or {}).get("slug") or ""
     got = out.get("gh_pages", {})
     gh_ok = "error" not in got
+
+    # 这篇文章的页面在不在当前产物里。任何模式都查，写进输出，方便肉眼核对；
+    # 但只有 direct 模式拿它当判据 —— actions 模式刚推完时页面本来就还没构建出来。
+    page = verify_page(cfg, d, slug) if entry else None
+    if page is not None:
+        out["gh_pages"] = {**got, "page": page}
+
     if direct:
-        # 直推之后 Actions 还会再跑一遍，它推的 message 是 deploy: post: ...；
-        # 内容一样但 sha 会变，所以两种情况都算成
-        gh_ok = (
-            got.get("sha", "") == want[:8]
-            or (title and title[:12] in got.get("message", ""))
+        # 判据不能只看 gh-pages 的 head：之后任何一次提交（哪怕只是改周计划）都会触发
+        # 重新构建，head 一变，所有旧文章都会被判成失败。真正要确认的是「这篇文章的
+        # 页面还在不在产物里」，所以去当前 gh-pages 树里找这一天的 index.html。
+        # 保留原来的 sha/标题判定作兜底：万一树查不了，至少还能认出同一次构建。
+        same_build = got.get("sha", "") == want[:8] or (
+            title and title[:12] in got.get("message", "")
         )
+        gh_ok = bool(page.get("found")) or (same_build and "error" not in got)
 
     actions_ok = out.get("actions", {}).get("conclusion") == "success"
     if direct:
@@ -431,6 +487,11 @@ def verify(cfg: dict, d: Date) -> dict:
         actions_ok = out.get("actions", {}).get("conclusion") in ("success", "failure", None)
 
     out["mode"] = "direct" if direct else "actions"
+    if not entry:
+        # 台账里没有这一天，就是没发过。别让「没发」被读成「发好了」
+        out["ok"] = False
+        out["reason"] = "ledger 里没有这一天的记录，这天没发过"
+        return out
     out["ok"] = (
         actions_ok
         and out.get("vercel", {}).get("Vercel") in ("success", "pending")

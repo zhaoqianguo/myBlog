@@ -174,6 +174,11 @@ pubDatetime 落在未来会被当定时稿藏起来，站点只在推送时构�
 - `plan/2026-W47.md` —— 本周七天的计划，最后那列状态会被回写。
 - `logs/daily.log` —— 每次跑的流水。
 
+**`--verify` 怎么判**：`direct` 模式下不看 gh-pages 的 head sha —— 之后任何一次提交（哪怕只是改周计划）
+都会触发重建，head 一变，旧文章就全被判成失败。真正的判据是「这篇的 `index.html` 还在不在当前
+gh-pages 树里」，输出里 `gh_pages.page.found` 就是这个。台账里没有这一天的记录时直接 `ok: false`，
+不会把「没发」读成「发好了」。
+
 ---
 
 ## 坏了怎么办
@@ -186,6 +191,12 @@ pubDatetime 落在未来会被当定时稿藏起来，站点只在推送时构�
 最常见是 `npm ci` 失败（`package-lock.json` 与 `package.json` 不同步）或者本地能过、
 CI 过不了的时区/大小写问题（Linux 大小写敏感，`tags/ES6` 与 `tags/es6` 这类问题在本地
 macOS 上看不出来，CI 上会直接暴露成两个目录）。
+
+**`--direct` 报 `422 Update is not a fast forward`**：同一个 commit 之后 Actions 也在构建，
+两边各自以自己读到的 head 为父提交，谁后到谁就撞上。`push_site_direct()` 现在会自动重读 head
+重算差异再推三次；三次都撞说明 Actions 一直抢在前面，那就让它推完 —— 内容本来就是同一份。
+**推完发现 ledger 没更新**：源码已经上去但 `--direct` 抛了 `SystemExit`（`gh.api` 的 4xx 就是这个形式），
+旧代码只接 `Exception`，记账那一步被跳过了。现在两样都接住。
 
 **Actions 成功了但 Pages 没更新**：gh-pages 分支推成功不等于 Pages 重建，等 30 秒再看；
 还不行就看 `zhaoqianguo.github.io` 仓库的 Pages 设置是不是还指着 `gh-pages` 分支根目录。
