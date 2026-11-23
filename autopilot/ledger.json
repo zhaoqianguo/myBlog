@@ -53,6 +53,27 @@
       "gh_pages_sha": "d37a63a0211fe653eae8dab636e45ff544c428a0",
       "gh_pages_files": 51,
       "note": "预检时 github 直连超时 3 次（Actions 未触发），改用代理后手动 git push 补齐源码"
+    },
+    {
+      "date": "2026-11-23",
+      "slug": "循环依赖两套模块系统两种活法",
+      "title": "循环依赖，两套模块系统两种活法",
+      "pub_datetime": "2026-11-23T10:12:00+08:00",
+      "status": "pushed",
+      "myBlog_source_sha": "0c3686d82738089abc4df57b9cde04f998ffac62",
+      "myBlog_source_channel": "git",
+      "astro_sha": "6249534ac115b2f406133f205886c89c01798dc1",
+      "astro_channel": "git",
+      "deploy": {
+        "myBlog": "direct",
+        "astro": "vercel"
+      },
+      "lint": {
+        "chars": 2337,
+        "warnings": []
+      },
+      "gh_pages_sha": "623aa20be365b4efad6cb6997197ee5ab2ec6797",
+      "gh_pages_files": 52
     }
   ],
   "series": []
