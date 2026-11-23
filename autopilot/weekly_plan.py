@@ -70,7 +70,7 @@ def check_next_week(as_of: Date) -> dict:
         k for k, v in rows.items()
         if not v["title"] or v["title"] in ("-", "—", "待定")
     ]
-    # 素材列写的是「这篇要跑什么实验」，模板留下的「周二」也算没填
+    # 素材列写的是「这篇从哪找母本、借什么」，模板留下的「周二」也算没填
     unfilled_material = [
         k for k, v in rows.items()
         if not v["material"] or v["material"] in ("-", "—")
@@ -104,7 +104,7 @@ def template(key: str) -> str:
         lines.append(
             f"| {d.isoformat()} | 待定 | 待定 | - | 周{weekdays[i]} | 待写 |"
         )
-    lines += ["", "## 备注", "", "- 素材列写「这篇要跑什么实验 / 查什么源码」，不写「写什么道理」。"]
+    lines += ["", "## 备注", "", "- 素材列写「这篇的母本去哪找 / 借哪段骨架或哪组数据」，不写「写什么道理」。"]
     return "\n".join(lines) + "\n"
 
 

@@ -140,7 +140,7 @@ def push_with_fallback(root: Path, repo: dict, files_hint: list[str], message: s
 
 def commit_local(cfg: dict, paths: list[str], message: str) -> str | None:
     root = Path(cfg["paths"]["myBlog"])
-    # 草稿也一起提交：以后想回头改文风、看实验记录，得从仓库里找得到
+    # 草稿也一起提交：以后想回头改文风、看母本笔记，得从仓库里找得到
     extra = ["autopilot/drafts", "autopilot/plan", "autopilot/ledger.json"]
     try:
         _git(root, "add", "--", *paths, *[p for p in extra if (root / p).exists()], timeout=90)

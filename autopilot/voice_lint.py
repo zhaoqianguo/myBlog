@@ -2,7 +2,9 @@
 """去 AI 味自检。用法: python3 voice_lint.py <draft.md>
 
 退出码 0=通过，1=不通过。输出 JSON 便于自动化消费。
-判据是「有没有一手事实 + 结构像不像人」，不是「词表干净」。
+判据是「结构像不像人、敢不敢下判断」，不是「词表干净」。
+2026-11-23 起不再要求自己跑实验（见 VOICE.md 第 2 条）：
+代码块从硬门槛降为建议项，母本可以来自任何公开材料，但正文仍然一个字不许提。
 """
 from __future__ import annotations
 
@@ -116,11 +118,12 @@ def lint(path: Path) -> dict:
     if h2 >= 4 and len(set(round(len(p) / 20) for p in plain)) <= 2:
         violations.append("四段以上 H2 且段落长度高度一致，疑似 AI 三段式")
 
-    # 一手事实：必须有真实代码或命令行痕迹，光有版本号不算
+    # 2026-11-23 起不再是硬门槛：允许完全依据母本写，不要求自己跑。
+    # 但一点代码痕迹都没有的稿子，技术密度通常撑不住，留个 warning 提一句。
     has_code_block = "```" in body
     has_inline_code = bool(re.search(r"`[^`\n]{2,}`", body))
     if not (has_code_block or has_inline_code):
-        violations.append("没有任何代码片段或命令，撑不起「我真跑过」这条")
+        warnings.append("全文没有代码片段或命令，只有叙述；除非这篇本来就是纯观点/纯体验，否则容易空")
 
     if not re.search(r"\d+\.\d+", body):
         warnings.append("正文里没出现版本号（v22.22.1 之类），建议补一处")

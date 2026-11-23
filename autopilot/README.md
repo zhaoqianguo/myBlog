@@ -185,6 +185,12 @@ gh-pages 树里」，输出里 `gh_pages.page.found` 就是这个。台账里没
 
 **闸门不通过**：看输出的 violations，一条条改。别去改 voice_lint.py 的规则来绕过。
 
+闸门现在管的是「像不像人写的」：标题长度与教程腔、第一条人称、段落长短是否交错、
+结尾有没有总结套话、有没有元叙述（写了查资料过程）、emoji、破折号、整句英文、编号小节。
+**不再要求每篇有自己跑出来的实验**（2026-11-23 改，见 `VOICE.md` 第 2 条）——
+素材从母本里找，别人跑过的、文档里写着的、源码里摆着的都算数，但不能编。
+没有代码片段现在只是 warning，不是 violation。
+
 **hexo 构建失败**：先 `npm ci`。构建完会检查 0 字节的 `index.html`，有就报错不出稿。
 
 **Actions 构建失败**：看 https://github.com/zhaoqianguo/myBlog/actions 那次 run 的日志。
