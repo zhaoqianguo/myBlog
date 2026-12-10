@@ -75,6 +75,29 @@
       "gh_pages_sha": "06d2fe6132c87310649e4001bbf89c45fcfe2979",
       "gh_pages_files": 52,
       "note": "正文删去提母本的两处并重发；--direct 撞上 Actions 抢先推 gh-pages（422 not a fast forward），最终由 Actions 部署，内容与本地构建一致"
+    },
+    {
+      "date": "2026-12-10",
+      "slug": "屏外的东西浏览器其实不用画",
+      "title": "屏外的东西，浏览器其实不用画",
+      "pub_datetime": "2026-12-10T11:09:00+08:00",
+      "status": "pushed",
+      "myBlog_source_sha": "b9a94e6dc37d745024403c09aacd783d9ed1fcff",
+      "myBlog_source_channel": "api",
+      "astro_sha": "06719832e848cb15b8cb99cebdf888f7f78f8ef2",
+      "astro_channel": "git",
+      "deploy": {
+        "myBlog": "direct",
+        "astro": "vercel"
+      },
+      "lint": {
+        "chars": 1520,
+        "warnings": [
+          "正文里没出现版本号（v22.22.1 之类），建议补一处"
+        ]
+      },
+      "gh_pages_sha": "cda86d99337da26f98ec1c3382dc011db68246b2",
+      "gh_pages_files": 57
     }
   ],
   "series": []
